@@ -175,6 +175,28 @@ class CollectionEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testCreateKeepsLinks() {
+        server.enqueue(
+            MockResponse()
+                .addHeader("Link", "<next-page>; rel=next")
+                .setJsonBody("[]")
+        )
+        endpoint.readAll()
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(HttpStatusCode.Created)
+                .addHeader("Location", "/endpoint/5")
+                .addHeader("Link", "</endpoint/5/details>; rel=details")
+                .setJsonBody("""{"id":5,"name":"test"}""")
+        )
+        endpoint.create(MockEntity(0, "test"))
+
+        assertEquals(listOf(server.url("/next-page").toUri() to null), endpoint.getLinks("next"))
+        assertTrue(endpoint.getLinks("details").isEmpty())
+    }
+
+    @Test
     fun testCreateLocation() {
         server.enqueue(
             MockResponse()

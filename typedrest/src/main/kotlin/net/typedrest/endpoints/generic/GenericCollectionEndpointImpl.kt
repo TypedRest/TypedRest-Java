@@ -136,6 +136,11 @@ open class GenericCollectionEndpointImpl<TEntity, TElementEndpoint : ElementEndp
             elementEndpoint
         }
 
+    override fun handleLinks(response: Response) {
+        // Links in the response describe the new element, not the collection
+        if (response.request.method != HttpMethod.POST.name) super.handleLinks(response)
+    }
+
     private fun tryGetId(entity: TEntity) =
         entityType.rawClass()?.methods?.firstOrNull { it.name.lowercase() == "getid" }
             ?.invoke(entity)?.toString()

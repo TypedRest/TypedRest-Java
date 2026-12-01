@@ -58,6 +58,28 @@ class EndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testLinkKeptWhenOtherMethodReturnsNoLinks() {
+        server.enqueue(MockResponse().addHeader("Link", "<a>; rel=target1").setJsonBody("""{"id":5,"name":"test"}"""))
+        endpoint.read()
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        endpoint.delete()
+
+        assertEquals(listOf(server.url("/a").toUri() to null), endpoint.getLinks("target1"))
+    }
+
+    @Test
+    fun testLinkClearedWhenGetReturnsNoLinks() {
+        server.enqueue(MockResponse().addHeader("Link", "<a>; rel=target1").setJsonBody("""{"id":5,"name":"test"}"""))
+        endpoint.read()
+
+        server.enqueue(MockResponse().setJsonBody("""{"id":5,"name":"test"}"""))
+        endpoint.read()
+
+        assertTrue(endpoint.getLinks("target1").isEmpty())
+    }
+
+    @Test
     fun testLinkTemplateLazyLookup() {
         server.enqueue(MockResponse().addHeader("Link", "<a{?x}>; rel=target; templated=true"))
 

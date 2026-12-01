@@ -3,6 +3,7 @@
 import com.damnhandy.uri.template.UriTemplate
 import net.typedrest.errors.*
 import net.typedrest.http.HttpMethod
+import net.typedrest.http.HttpStatusCode
 import net.typedrest.http.essence
 import net.typedrest.join
 import net.typedrest.links.*
@@ -59,7 +60,7 @@ abstract class AbstractEndpoint(
      */
     protected open fun handle(response: Response): Response {
         try {
-            links = linkExtractor.getLinks(response)
+            handleLinks(response)
             handleCapabilities(response)
             errorHandler.handle(response)
         } catch (ex: Throwable) {
@@ -67,6 +68,20 @@ abstract class AbstractEndpoint(
             throw ex
         }
         return response
+    }
+
+    /**
+     * Updates the links cached by this endpoint based on a response.
+     *
+     * @param response The response to extract links from.
+     */
+    protected open fun handleLinks(response: Response) {
+        if (response.code == HttpStatusCode.NotModified.code) return
+
+        val newLinks = linkExtractor.getLinks(response)
+        val isEmptyRead = response.request.method == HttpMethod.GET.name &&
+            (response.code == HttpStatusCode.OK.code || response.code == HttpStatusCode.NoContent.code)
+        if (newLinks.isNotEmpty() || isEmptyRead) links = newLinks
     }
 
     // NOTE: Always replace entire list rather than modifying it to ensure thread-safety.

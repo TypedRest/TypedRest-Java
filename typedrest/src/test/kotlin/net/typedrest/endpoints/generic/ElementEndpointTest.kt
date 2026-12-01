@@ -54,6 +54,25 @@ class ElementEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testReadNotModifiedKeepsLinks() {
+        server.enqueue(
+            MockResponse()
+                .setHeader("ETag", "\"123abc\"")
+                .addHeader("Link", "<a>; rel=target1")
+                .setJsonBody("""{"id":5,"name":"test"}""")
+        )
+        endpoint.read()
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent).setHeader("ETag", "\"456def\""))
+        endpoint.set(MockEntity(5, "test"))
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NotModified))
+        endpoint.read()
+
+        assertEquals(listOf(server.url("/a").toUri() to null), endpoint.getLinks("target1"))
+    }
+
+    @Test
     fun testReadCacheLastModified() {
         server.enqueue(
             MockResponse()
