@@ -44,6 +44,14 @@ fun OkHttpClient.withBasicAuth(credentials: HttpCredentials?): OkHttpClient =
     }
 
 /**
+ * Returns a new client that applies the current [RequestContext] to each request, using a [RequestContextInterceptor].
+ */
+fun OkHttpClient.withRequestContext(): OkHttpClient =
+    this.newBuilder()
+        .addInterceptor(RequestContextInterceptor())
+        .build()
+
+/**
  * Sets the request URL from a [URI].
  *
  * @param uri The URI to use as the request URL.
