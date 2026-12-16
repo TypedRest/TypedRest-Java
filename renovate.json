@@ -3,7 +3,8 @@
   "extends": ["config:base", ":disableDependencyDashboard"],
   "packageRules": [
     {
-      "matchPackagePatterns": ["gradle", "kotlin"],
+      "matchPackageNames": ["gradle"],
+      "matchPackagePatterns": ["^org\\.jetbrains\\.kotlin\\.", "^org\\.jetbrains\\.dokka", "^io\\.github\\.gradle-nexus"],
       "groupName": "Infrastructure",
       "automerge": true,
       "automergeType": "branch"
@@ -12,6 +13,17 @@
       "matchPackagePatterns": ["^gittools"],
       "automerge": true,
       "automergeType": "branch"
+    },
+    {
+      "matchManagers": ["gradle"],
+      "matchUpdateTypes": ["patch"],
+      "automerge": true,
+      "automergeType": "branch"
+    },
+    {
+      "matchPackagePatterns": ["^tools\\.jackson\\."],
+      "minimumReleaseAge": "3 days",
+      "description": "Wait for jackson-module-kotlin to catch up with jackson-databind"
     }
   ]
 }
