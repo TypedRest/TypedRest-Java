@@ -7,7 +7,7 @@ jackson = "3.3.0"
 moshi = "1.15.2"
 xmlutil = "1.0.2.1"
 jaxb-api = "4.0.6"
-jaxb-runtime = "4.0.9"
+jaxb-runtime = "4.0.10"
 
 [libraries]
 okhttp3 = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp3" }
