@@ -30,7 +30,7 @@ open class DefaultErrorHandler : ErrorHandler {
 
         return try {
             val root = Json.parseToJsonElement(response.peekBody(Long.MAX_VALUE).string()) as? JsonObject ?: return null
-            (root["message"] ?: root["details"])?.jsonPrimitive?.contentOrNull
+            (root["message"] ?: root["detail"] ?: root["details"])?.jsonPrimitive?.contentOrNull
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
