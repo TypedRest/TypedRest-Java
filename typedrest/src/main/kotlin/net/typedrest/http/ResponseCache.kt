@@ -13,7 +13,7 @@ import java.util.*
  */
 class ResponseCache private constructor(
     response: Response,
-    private val bodyByteString: ByteString,
+    private val bodyByteString: ByteString?,
     private val contentType: MediaType?,
     private val lastModified: Date? = response.headers.getDate("Last-Modified")
 ) {
@@ -29,7 +29,7 @@ class ResponseCache private constructor(
         @JvmStatic
         fun from(response: Response): ResponseCache? =
             if (isEligible(response)) {
-                ResponseCache(response, response.body.byteString(), response.body.contentType())
+                from(response, response.body.byteString(), response.body.contentType())
             } else null
 
         /**
@@ -45,7 +45,7 @@ class ResponseCache private constructor(
         @JvmStatic
         fun from(response: Response, bodyByteString: ByteString, contentType: MediaType?): ResponseCache? =
             if (isEligible(response)) {
-                ResponseCache(response, bodyByteString, contentType)
+                ResponseCache(response, bodyByteString.takeUnless { response.cacheControl.noStore }, contentType)
             } else null
 
         /**
@@ -66,13 +66,14 @@ class ResponseCache private constructor(
             requestBody: ByteString,
             requestContentType: MediaType?
         ): ResponseCache? = when {
-            !response.isSuccessful || response.cacheControl.noStore || response.header("ETag") == null -> null
+            !response.isSuccessful || response.header("ETag") == null -> null
+            response.cacheControl.noStore -> ResponseCache(response, bodyByteString = null, contentType = null)
             responseBody.size == 0 -> ResponseCache(response, requestBody, requestContentType, lastModified = null)
             else -> ResponseCache(response, responseBody, responseContentType)
         }
 
         private fun isEligible(response: Response): Boolean =
-            response.isSuccessful && response.code != HttpStatusCode.NoContent.code && !response.cacheControl.noStore
+            response.isSuccessful && response.code != HttpStatusCode.NoContent.code
 
         private val dateFormat: DateTimeFormatter =
             DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
@@ -82,11 +83,20 @@ class ResponseCache private constructor(
     }
 
     /**
+     * Whether the body was cached.
+     */
+    val hasBody: Boolean
+        get() = bodyByteString != null
+
+    /**
      * Returns a new [ResponseBody] backed by the cached bytes.
      *
      * Each call produces an independent copy so the body can be consumed multiple times.
+     *
+     * @throws IllegalStateException if [hasBody] is `false`.
      */
-    fun getBody() = bodyByteString.toResponseBody(contentType)
+    fun getBody(): ResponseBody =
+        checkNotNull(bodyByteString) { "The body was not cached." }.toResponseBody(contentType)
 
     private val eTag: String? = response.header("ETag")
 
@@ -97,6 +107,7 @@ class ResponseCache private constructor(
      */
     fun ifModifiedHeaders(): Headers {
         val builder = Headers.Builder()
+        if (!hasBody) return builder.build()
         eTag?.let { builder.add("If-None-Match", it) }
             ?: lastModified?.let { builder.add("If-Modified-Since", it.formatHttp()) }
         return builder.build()

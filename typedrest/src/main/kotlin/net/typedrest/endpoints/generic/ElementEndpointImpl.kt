@@ -55,7 +55,7 @@ open class ElementEndpointImpl<TEntity>(
         this(referrer, URI(relativeUri), entityType as Type)
 
     override val response: TEntity?
-        get() = responseCache?.getBody()?.let { deserialize(it, entityType) }
+        get() = responseCache?.takeIf { it.hasBody }?.getBody()?.let { deserialize(it, entityType) }
 
     override fun read(): TEntity =
         getContent()?.let { deserialize<TEntity>(it, entityType) }

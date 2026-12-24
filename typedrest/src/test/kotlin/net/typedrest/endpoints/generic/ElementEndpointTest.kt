@@ -381,6 +381,35 @@ class ElementEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testNoStore() {
+        for (eTag in listOf("\"1\"", "\"2\"")) {
+            server.enqueue(
+                MockResponse()
+                    .setHeader("ETag", eTag)
+                    .setHeader("Cache-Control", "no-store")
+                    .setJsonBody("""{"id":5,"name":"test"}""")
+            )
+            assertEquals(MockEntity(5, "test"), endpoint.read())
+            assertNull(server.assertRequest(HttpMethod.GET).getHeader("If-None-Match"))
+            assertNull(endpoint.response)
+        }
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(HttpStatusCode.NoContent)
+                .setHeader("ETag", "\"3\"")
+                .setHeader("Cache-Control", "no-store")
+        )
+        endpoint.set(MockEntity(5, "test"))
+        server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"2\"")
+        assertNull(endpoint.response)
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        endpoint.delete()
+        server.assertRequest(HttpMethod.DELETE).withHeader("If-Match", "\"3\"")
+    }
+
+    @Test
     fun testUpdateRetry() {
         server.enqueue(MockResponse().setJsonBody("""{"id":5,"name":"test1"}""").addHeader("ETag", "\"1\""))
         server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
