@@ -145,6 +145,23 @@ class SseStreamingEndpointTest : AbstractEndpointTest() {
         assertEquals(listOf(MockEntity(5, "test1")), entities)
     }
 
+    @Test
+    fun testRetryAfterWhileUnavailable() {
+        val endpoint = SseStreamingEndpointImpl(entryEndpoint, "endpoint", MockEntity::class.java)
+            .apply { defaultReconnectionInterval = Duration.ZERO }
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.ServiceUnavailable).setHeader("Retry-After", "1"))
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.ServiceUnavailable))
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+
+        val start = System.nanoTime()
+        assertEquals(emptyList(), endpoint.getObservable().toList().blockingGet())
+        val elapsed = Duration.ofNanos(System.nanoTime() - start)
+
+        assertTrue(elapsed >= Duration.ofSeconds(1), "$elapsed")
+        assertTrue(elapsed < Duration.ofMillis(1900), "Retry-After only applies to a single attempt: $elapsed")
+    }
+
     private fun sseEvent(data: String, type: String? = null, id: String? = null): String = buildString {
         if (type != null) append("event: ").append(type).append('\n')
         if (id != null) append("id: ").append(id).append('\n')

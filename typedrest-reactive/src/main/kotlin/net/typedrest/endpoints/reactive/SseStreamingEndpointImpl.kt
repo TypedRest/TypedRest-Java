@@ -9,6 +9,7 @@ import net.typedrest.http.HttpStatusCode
 import net.typedrest.http.SseReader
 import net.typedrest.http.essence
 import net.typedrest.http.parseEntity
+import net.typedrest.http.retryAfterDuration
 import net.typedrest.http.sseReader
 import net.typedrest.http.uri
 import net.typedrest.javaTypeOf
@@ -102,8 +103,9 @@ open class SseStreamingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
         var reconnectionInterval = defaultReconnectionInterval
 
         while (!emitter.isDisposed) {
+            var retryAfter = Duration.ZERO
             val reconnect = try {
-                consumeOnce(emitter, lastEventId) { reader ->
+                consumeOnce(emitter, lastEventId, setRetryAfter = { retryAfter = it }) { reader ->
                     reader.lastEventId?.let { lastEventId = it }
                     reader.reconnectionInterval?.let { reconnectionInterval = it }
                 }
@@ -120,7 +122,7 @@ open class SseStreamingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
             }
 
             if (!reconnect) break
-            emitter.sleep(reconnectionInterval)
+            emitter.sleep(maxOf(reconnectionInterval, retryAfter))
         }
 
         emitter.onComplete()
@@ -129,10 +131,16 @@ open class SseStreamingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
     /**
      * Opens a connection and emits events until the stream ends.
      *
+     * @param setRetryAfter Called with the minimum time to wait before the next attempt, if specified by the server.
      * @param updateState Called with the reader once the connection has ended, to carry the last event id and reconnection interval over to the next attempt.
      * @return true if another connection attempt should be made, false if the stream has ended for good.
      */
-    private fun consumeOnce(emitter: ObservableEmitter<TEntity>, lastEventId: String?, updateState: (SseReader) -> Unit): Boolean {
+    private fun consumeOnce(
+        emitter: ObservableEmitter<TEntity>,
+        lastEventId: String?,
+        setRetryAfter: (Duration) -> Unit,
+        updateState: (SseReader) -> Unit
+    ): Boolean {
         val request = Request.Builder()
             .get()
             .uri(uri)
@@ -149,6 +157,7 @@ open class SseStreamingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
             return false
         }
         if (autoReconnect && response.code >= 500) {
+            response.retryAfterDuration()?.let(setRetryAfter)
             response.close()
             return true
         }
