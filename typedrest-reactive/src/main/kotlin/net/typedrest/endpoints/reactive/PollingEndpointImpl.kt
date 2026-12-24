@@ -77,10 +77,9 @@ open class PollingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
         endCondition: ((TEntity) -> Boolean)? = null
     ) : this(referrer, URI(relativeUri), entityType as Type, endCondition)
 
-    override fun handle(response: Response): Response {
-        val response = super.handle(response)
+    override fun handleCapabilities(response: Response) {
+        super.handleCapabilities(response)
         response.retryAfterDuration()?.let { pollingInterval = it }
-        return response
     }
 
     override var pollingInterval: Duration = ofSeconds(3)

@@ -123,6 +123,22 @@ class ElementEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testAllowNotModified() {
+        server.enqueue(
+            MockResponse()
+                .setHeader("ETag", "\"1\"")
+                .setHeader("Allow", "GET, PUT")
+                .setJsonBody("""{"id":5,"name":"test"}""")
+        )
+        endpoint.read()
+        assertEquals(true, endpoint.isSetAllowed)
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NotModified).setHeader("Allow", "GET"))
+        endpoint.read()
+        assertEquals(false, endpoint.isSetAllowed)
+    }
+
+    @Test
     fun testExistsTrue() {
         server.enqueue(MockResponse().setResponseCode(HttpStatusCode.OK))
         assertTrue(endpoint.exists())

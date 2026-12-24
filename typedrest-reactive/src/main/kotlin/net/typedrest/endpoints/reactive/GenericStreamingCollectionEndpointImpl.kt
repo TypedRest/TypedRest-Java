@@ -68,10 +68,9 @@ open class GenericStreamingCollectionEndpointImpl<TEntity : Any, TElementEndpoin
     constructor(referrer: Endpoint, relativeUri: String, entityType: Class<TEntity>, elementEndpointFactory: (referrer: Endpoint, relativeUri: URI) -> TElementEndpoint) :
         this(referrer, URI(relativeUri), entityType as Type, elementEndpointFactory)
 
-    override fun handle(response: Response): Response {
-        val response = super.handle(response)
+    override fun handleCapabilities(response: Response) {
+        super.handleCapabilities(response)
         response.retryAfterDuration()?.let { pollingInterval = it }
-        return response
     }
 
     override var pollingInterval: Duration = ofSeconds(3)

@@ -78,6 +78,7 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
         val headers = cache?.ifModifiedHeaders() ?: Headers.Builder().build()
         return httpClient.newCall(Request.Builder().get().uri(uri).headers(headers).build()).execute().use { response ->
             if (response.code == HttpStatusCode.NotModified.code && cache != null) {
+                handleCapabilities(response)
                 cache.getBody()
             } else {
                 handle(response)

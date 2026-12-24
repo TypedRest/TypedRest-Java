@@ -2,6 +2,7 @@
 
 import net.typedrest.MockEntity
 import net.typedrest.endpoints.AbstractEndpointTest
+import net.typedrest.http.HttpStatusCode
 import net.typedrest.tests.*
 import okhttp3.mockwebserver.MockResponse
 import java.time.Duration
@@ -29,6 +30,17 @@ class PollingEndpointTest : AbstractEndpointTest() {
             ),
             entities
         )
+        assertEquals(Duration.ofSeconds(42), endpoint.pollingInterval)
+    }
+
+    @Test
+    fun testRetryAfterNotModified() {
+        server.enqueue(MockResponse().setJsonBody("""{"id":1,"name":"test"}""").setHeader("ETag", "\"1\""))
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NotModified).setHeader("Retry-After", "42"))
+
+        endpoint.read()
+        endpoint.read()
+
         assertEquals(Duration.ofSeconds(42), endpoint.pollingInterval)
     }
 }

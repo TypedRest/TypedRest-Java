@@ -90,6 +90,9 @@ open class GenericCollectionEndpointImpl<TEntity, TElementEndpoint : ElementEndp
 
     override fun handleCapabilities(response: Response) {
         super.handleCapabilities(response)
+
+        // 304 responses may omit unchanged headers
+        if (response.code == HttpStatusCode.NotModified.code && response.header("Accept-Ranges") == null) return
         readRangeAllowed = response.headers("Accept-Ranges")
             .flatMap { it.split(",") }
             .map { it.trim() }
