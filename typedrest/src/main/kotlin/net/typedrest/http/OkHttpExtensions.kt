@@ -1,6 +1,7 @@
 ﻿package net.typedrest.http
 
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URI
 
 /**
@@ -28,20 +29,27 @@ fun OkHttpClient.withAccept(mediaTypes: List<MediaType>): OkHttpClient =
  * Returns a new client that sends an `Authorization` header with [credentials] on every request.
  *
  * @param credentials The credentials to include, or null to leave the client unmodified.
+ * @param uri If set, the credentials are only sent to the origin of this URI.
  */
-fun OkHttpClient.withBasicAuth(credentials: HttpCredentials?): OkHttpClient =
+@JvmOverloads
+fun OkHttpClient.withBasicAuth(credentials: HttpCredentials?, uri: URI? = null): OkHttpClient =
     if (credentials == null) {
         this
     } else {
+        val origin = uri?.toURL()?.toHttpUrlOrNull()
         this.newBuilder()
             .addInterceptor { chain ->
+                val request = chain.request()
                 chain.proceed(
-                    chain.request().newBuilder()
-                        .header("Authorization", credentials.toString())
-                        .build()
+                    if (origin == null || request.url.isSameOrigin(origin))
+                        request.newBuilder().header("Authorization", credentials.toString()).build()
+                    else request
                 )
             }.build()
     }
+
+private fun HttpUrl.isSameOrigin(other: HttpUrl): Boolean =
+    scheme == other.scheme && host == other.host && port == other.port
 
 /**
  * Returns a new client that applies the current [RequestContext] to each request, using a [RequestContextInterceptor].

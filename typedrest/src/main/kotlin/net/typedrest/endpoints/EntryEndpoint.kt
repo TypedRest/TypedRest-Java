@@ -53,7 +53,7 @@ open class EntryEndpoint : AbstractEndpoint {
      * Creates a new entry endpoint.
      *
      * @param uri The base URI of the REST API.
-     * @param credentials Optional HTTP Basic authentication credentials used to authenticate against the REST API.
+     * @param credentials Optional HTTP Basic authentication credentials used to authenticate against the REST API. Only sent to the origin of [uri].
      * @param serializer The serializer used for entities sent to and received from the server.
      * @param errorHandler Handles errors in HTTP responses.
      * @param linkExtractor Detects links in HTTP responses.
@@ -67,7 +67,7 @@ open class EntryEndpoint : AbstractEndpoint {
         linkExtractor: LinkExtractor = AggregateLinkExtractor(HeaderLinkExtractor(), HalLinkExtractor())
     ) : super(
         uri.ensureTrailingSlash(),
-        OkHttpClient().withAccept(serializer.supportedMediaTypes).withBasicAuth(credentials ?: uri.extractCredentials()),
+        OkHttpClient().withAccept(serializer.supportedMediaTypes).withBasicAuth(credentials ?: uri.extractCredentials(), uri),
         listOf(serializer),
         errorHandler,
         linkExtractor
