@@ -21,6 +21,14 @@ class EndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testLinkMultipleRels() {
+        server.enqueue(MockResponse().addHeader("Link", "<a>; rel=\"next last\"; title=Title"))
+
+        assertEquals(server.url("/a").toUri(), endpoint.link("next"))
+        assertEquals(listOf(server.url("/a").toUri() to "Title"), endpoint.getLinks("last"))
+    }
+
+    @Test
     fun testLinkLazyLookupHalContentType() {
         server.enqueue(
             MockResponse()

@@ -14,10 +14,10 @@ class HeaderLinkExtractor : LinkExtractor {
     override fun getLinks(response: Response): List<Link> =
         response.headers("Link")
             .flatMap { headerValue -> regexHeaderLinks.findAll(headerValue).toList() }
-            .map { parseLink(it.value) }
+            .flatMap { parseLinks(it.value) }
             .toList()
 
-    private fun parseLink(value: String): Link {
+    private fun parseLinks(value: String): List<Link> {
         val split = value.split('>', limit = 2)
         val href = split[0].substring(1)
         var rel: String? = null
@@ -35,12 +35,10 @@ class HeaderLinkExtractor : LinkExtractor {
             }
         }
 
-        return Link(
-            rel ?: throw IllegalArgumentException("The link header is lacking the mandatory 'rel' field."),
-            href,
-            title,
-            templated
-        )
+        return (rel ?: throw IllegalArgumentException("The link header is lacking the mandatory 'rel' field."))
+            .split(' ')
+            .filter { it.isNotEmpty() }
+            .map { Link(it, href, title, templated) }
     }
 
     private fun String.unquote() = removeSurrounding("\"")
