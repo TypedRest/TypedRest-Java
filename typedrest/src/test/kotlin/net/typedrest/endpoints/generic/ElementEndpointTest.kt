@@ -292,6 +292,24 @@ class ElementEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testSetWeakETagWithLastModified() {
+        val lastModified = "Wed, 21 Oct 2015 00:00:00 GMT"
+        server.enqueue(
+            MockResponse()
+                .setHeader("ETag", "W/\"v1\"")
+                .setHeader("Last-Modified", lastModified)
+                .setJsonBody("""{"id":5,"name":"test"}""")
+        )
+        endpoint.read()
+        server.assertRequest(HttpMethod.GET)
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        endpoint.set(MockEntity(5, "changed"))
+        val request = server.assertRequest(HttpMethod.PUT).withHeader("If-Unmodified-Since", lastModified)
+        assertNull(request.getHeader("If-Match"))
+    }
+
+    @Test
     fun testReadWeakETag() {
         server.enqueue(MockResponse().setHeader("ETag", "W/\"v1\"").setJsonBody("""{"id":5,"name":"test"}"""))
         endpoint.read()

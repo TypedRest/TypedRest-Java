@@ -14,8 +14,7 @@ import java.util.*
 class ResponseCache private constructor(
     response: Response,
     private val bodyByteString: ByteString?,
-    private val contentType: MediaType?,
-    private val lastModified: Date? = response.headers.getDate("Last-Modified")
+    private val contentType: MediaType?
 ) {
     companion object {
         /**
@@ -68,7 +67,7 @@ class ResponseCache private constructor(
         ): ResponseCache? = when {
             !response.isSuccessful || response.header("ETag") == null -> null
             response.cacheControl.noStore -> ResponseCache(response, bodyByteString = null, contentType = null)
-            responseBody.size == 0 -> ResponseCache(response, requestBody, requestContentType, lastModified = null)
+            responseBody.size == 0 -> ResponseCache(response, requestBody, requestContentType)
             else -> ResponseCache(response, responseBody, responseContentType)
         }
 
@@ -99,6 +98,7 @@ class ResponseCache private constructor(
         checkNotNull(bodyByteString) { "The body was not cached." }.toResponseBody(contentType)
 
     private val eTag: String? = response.header("ETag")
+    private val lastModified: Date? = response.headers.getDate("Last-Modified")
 
     /**
      * Builds conditional request headers asserting that the resource *has* been modified since it was cached
@@ -120,8 +120,8 @@ class ResponseCache private constructor(
      */
     fun ifUnmodifiedHeaders(): Headers {
         val builder = Headers.Builder()
-        if (eTag != null) {
-            if (!eTag.startsWith("W/")) builder.add("If-Match", eTag)
+        if (eTag != null && !eTag.startsWith("W/")) {
+            builder.add("If-Match", eTag)
         } else {
             lastModified?.let { builder.add("If-Unmodified-Since", it.formatHttp()) }
         }
