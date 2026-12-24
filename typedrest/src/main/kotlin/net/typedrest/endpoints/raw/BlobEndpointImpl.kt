@@ -30,7 +30,7 @@ open class BlobEndpointImpl(referrer: Endpoint, relativeUri: URI) : AbstractEndp
         get() = isMethodAllowed(HttpMethod.GET)
 
     override fun download(): InputStream =
-        execute(Request.Builder().get().uri(uri).build()).body.byteStream()
+        execute(Request.Builder().get().uri(uri).header("Accept", "*/*").build()).body.byteStream()
 
     override val isUploadAllowed: Boolean?
         get() = isMethodAllowed(HttpMethod.PUT)

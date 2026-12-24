@@ -29,7 +29,7 @@ class BlobEndpointTest : AbstractEndpointTest() {
         server.enqueue(MockResponse().setBody(Buffer().write(data)))
 
         val downloadedData = endpoint.download().use { it.readAllBytes() }
-        server.assertRequest(HttpMethod.GET)
+        server.assertRequest(HttpMethod.GET).withHeader("Accept", "*/*")
         assertContentEquals(data, downloadedData)
     }
 
