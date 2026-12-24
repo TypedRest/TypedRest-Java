@@ -89,6 +89,18 @@ class SseStreamingEndpointTest : AbstractEndpointTest() {
     }
 
     @Test
+    fun testOtherContentType() {
+        endpoint.autoReconnect = true
+        server.enqueue(MockResponse().setHeader(contentTypeHeader, "text/html").setBody("<html>\n\n</html>"))
+
+        endpoint.getObservable()
+            .test()
+            .awaitDone(10, TimeUnit.SECONDS)
+            .assertError(IllegalStateException::class.java)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun testNoContentCompletes() {
         endpoint.autoReconnect = true
         server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))

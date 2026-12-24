@@ -7,6 +7,7 @@ import net.typedrest.endpoints.AbstractEndpoint
 import net.typedrest.endpoints.Endpoint
 import net.typedrest.http.HttpStatusCode
 import net.typedrest.http.SseReader
+import net.typedrest.http.essence
 import net.typedrest.http.parseEntity
 import net.typedrest.http.sseReader
 import net.typedrest.http.uri
@@ -153,6 +154,10 @@ open class SseStreamingEndpointImpl<TEntity : Any> @JvmOverloads constructor(
         }
 
         handle(response).use {
+            val contentType = it.body.contentType()
+            if (contentType?.essence != EVENT_STREAM_MEDIA_TYPE)
+                throw IllegalStateException("$uri responded with ${contentType ?: "no content type"} instead of $EVENT_STREAM_MEDIA_TYPE")
+
             val reader = it.sseReader()
             try {
                 val serializer = serializers.first()
