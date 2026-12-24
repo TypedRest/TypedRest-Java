@@ -165,6 +165,7 @@ class CollectionEndpointTest : AbstractEndpointTest() {
             MockResponse()
                 .setResponseCode(HttpStatusCode.Created)
                 .setJsonBody("""{"id":5,"name":"test"}""")
+                .addHeader("Content-Location", "/endpoint/5")
         )
 
         val element = endpoint.create(MockEntity(0, "test"))!!
@@ -203,6 +204,7 @@ class CollectionEndpointTest : AbstractEndpointTest() {
                 .setResponseCode(HttpStatusCode.Created)
                 .setJsonBody("""{"id":5,"name":"test"}""")
                 .addHeader("Location", "/endpoint/new")
+                .addHeader("Content-Location", "/endpoint/new")
         )
 
         val element = endpoint.create(MockEntity(0, "test"))!!
@@ -210,6 +212,24 @@ class CollectionEndpointTest : AbstractEndpointTest() {
             .withJsonBody("""{"id":0,"name":"test"}""")
         assertEquals(MockEntity(5, "test"), element.response)
         assertEquals(endpoint.uri.resolve("/endpoint/new"), element.uri)
+    }
+
+    @Test
+    fun testCreateOtherContent() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(HttpStatusCode.Created)
+                .setJsonBody("""{"id":5}""")
+                .addHeader("Location", "/endpoint/5")
+                .addHeader("ETag", "\"1\"")
+        )
+        val element = endpoint.create(MockEntity(0, "test"))!!
+        server.assertRequest(HttpMethod.POST)
+        assertNull(element.response)
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        element.delete()
+        server.assertRequest(HttpMethod.DELETE, "/endpoint/5").withHeader("If-Match", "\"1\"")
     }
 
     @Test

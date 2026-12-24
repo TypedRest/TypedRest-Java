@@ -343,7 +343,12 @@ class ElementEndpointTest : AbstractEndpointTest() {
 
     @Test
     fun testSetCacheETagWithResult() {
-        server.enqueue(MockResponse().setJsonBody("""{"id":5,"name":"testXXX"}""").setHeader("ETag", "\"456def\""))
+        server.enqueue(
+            MockResponse()
+                .setJsonBody("""{"id":5,"name":"testXXX"}""")
+                .setHeader("Content-Location", "/endpoint")
+                .setHeader("ETag", "\"456def\"")
+        )
         val result = endpoint.set(MockEntity(5, "test"))
         server.assertRequest(HttpMethod.PUT).withJsonBody("""{"id":5,"name":"test"}""")
         assertEquals(MockEntity(5, "testXXX"), result)
@@ -353,6 +358,27 @@ class ElementEndpointTest : AbstractEndpointTest() {
         server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
         endpoint.delete()
         server.assertRequest(HttpMethod.DELETE).withHeader("If-Match", "\"456def\"")
+    }
+
+    @Test
+    fun testSetDoesNotCacheOtherContent() {
+        server.enqueue(MockResponse().setJsonBody("""{"status":"ok"}""").setHeader("ETag", "\"1\""))
+        endpoint.set(MockEntity(5, "test"))
+        server.assertRequest(HttpMethod.PUT)
+        assertNull(endpoint.response)
+
+        server.enqueue(
+            MockResponse()
+                .setJsonBody("""{"status":"ok"}""")
+                .setHeader("Content-Location", "/status")
+                .setHeader("ETag", "\"2\"")
+        )
+        endpoint.set(MockEntity(5, "test"))
+        server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"1\"")
+
+        server.enqueue(MockResponse().setJsonBody("""{"id":5,"name":"test"}"""))
+        assertEquals(MockEntity(5, "test"), endpoint.read())
+        assertNull(server.assertRequest(HttpMethod.GET).getHeader("If-None-Match"))
     }
 
     @Test

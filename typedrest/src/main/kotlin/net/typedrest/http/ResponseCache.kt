@@ -3,6 +3,7 @@ package net.typedrest.http
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.ByteString
+import java.net.URI
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -48,9 +49,10 @@ class ResponseCache private constructor(
             } else null
 
         /**
-         * Creates a [ResponseCache] from the [response] to a PUT request if the server sent an ETag. Caches the response body if there is one.
+         * Creates a [ResponseCache] from the [response] to a PUT request if the server sent an ETag.
          *
          * @param response The response to the PUT request, whose headers and status code determine eligibility.
+         * @param uri The URI the PUT request was sent to.
          * @param responseBody The already-buffered response body bytes.
          * @param responseContentType The media type of [responseBody].
          * @param requestBody The body of the PUT request.
@@ -60,6 +62,7 @@ class ResponseCache private constructor(
         @JvmStatic
         fun fromPut(
             response: Response,
+            uri: URI,
             responseBody: ByteString,
             responseContentType: MediaType?,
             requestBody: ByteString,
@@ -68,8 +71,39 @@ class ResponseCache private constructor(
             !response.isSuccessful || response.header("ETag") == null -> null
             response.cacheControl.noStore -> ResponseCache(response, bodyByteString = null, contentType = null)
             responseBody.size == 0 -> ResponseCache(response, requestBody, requestContentType)
-            else -> ResponseCache(response, responseBody, responseContentType)
+            else -> ResponseCache(response, responseBody.takeIf { isBodyOf(uri, response, uri) }, responseContentType)
         }
+
+        /**
+         * Creates a [ResponseCache] for a new entity from the [response] to the POST request that created it.
+         *
+         * @param response The response to the POST request, whose headers and status code determine eligibility.
+         * @param requestUri The URI the POST request was sent to.
+         * @param entityUri The URI of the new entity.
+         * @param bodyByteString The already-buffered response body bytes.
+         * @param contentType The media type of the body.
+         * @return The [ResponseCache]; `null` if the response is not eligible for caching.
+         */
+        @JvmStatic
+        fun fromCreate(
+            response: Response,
+            requestUri: URI,
+            entityUri: URI,
+            bodyByteString: ByteString,
+            contentType: MediaType?
+        ): ResponseCache? = when {
+            isBodyOf(entityUri, response, requestUri) -> from(response, bodyByteString, contentType)
+            // The headers still describe the new entity
+            response.code == HttpStatusCode.Created.code -> ResponseCache(response, bodyByteString = null, contentType = null)
+            else -> null
+        }
+
+        /**
+         * Determines whether the body of a response is the current content of the resource at a specific URI.
+         */
+        private fun isBodyOf(uri: URI, response: Response, requestUri: URI): Boolean =
+            response.header("Content-Location")
+                ?.let { runCatching { requestUri.resolve(it) }.getOrNull() } == uri
 
         private fun isEligible(response: Response): Boolean =
             response.isSuccessful && response.code != HttpStatusCode.NoContent.code

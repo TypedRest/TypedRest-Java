@@ -117,7 +117,6 @@ open class GenericCollectionEndpointImpl<TEntity, TElementEndpoint : ElementEndp
         execute(Request.Builder().post(serialize(entity, entityType)).uri(uri).build()).use { response ->
             val bodyByteString = response.body.byteString()
             val contentType = response.body.contentType()
-            val responseCache = ResponseCache.from(response, bodyByteString, contentType)
 
             val location = response.header("Location")
             val elementEndpoint = if (location != null) {
@@ -133,7 +132,7 @@ open class GenericCollectionEndpointImpl<TEntity, TElementEndpoint : ElementEndp
             }
 
             if (elementEndpoint is CachingEndpoint) {
-                elementEndpoint.responseCache = responseCache
+                elementEndpoint.responseCache = ResponseCache.fromCreate(response, uri, elementEndpoint.uri, bodyByteString, contentType)
             }
 
             elementEndpoint

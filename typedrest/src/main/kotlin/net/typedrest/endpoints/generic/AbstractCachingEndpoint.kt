@@ -119,7 +119,7 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
 
             val responseContentType = response.body.contentType()
             val responseBody = response.use { it.body.byteString() }
-            cache = ResponseCache.fromPut(response, responseBody, responseContentType, requestBody, requestContentType)
+            cache = ResponseCache.fromPut(response, uri, responseBody, responseContentType, requestBody, requestContentType)
             return response.newBuilder().body(responseBody.toResponseBody(responseContentType)).build()
         } finally {
             endWrite(finishedWrites, cache)

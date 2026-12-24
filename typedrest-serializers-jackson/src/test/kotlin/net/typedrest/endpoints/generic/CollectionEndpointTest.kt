@@ -61,6 +61,7 @@ class CollectionEndpointTest : AbstractEndpointTest() {
             MockResponse()
                 .setResponseCode(HttpStatusCode.Created)
                 .setJsonBody("""{"id":5,"name":"test"}""")
+                .addHeader("Content-Location", "/endpoint/5")
         )
 
         val element = endpoint.create(MockEntity(0, "test"))!!
