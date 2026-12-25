@@ -26,16 +26,21 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
     private val cacheLock = Any()
 
     private fun startWrite(): Int = synchronized(cacheLock) {
-        responseCache = null
         writesInProgress++
         finishedWrites
     }
 
-    private fun endWrite(finishedWrites: Int, cache: ResponseCache? = null) {
+    private fun endWrite(finishedWrites: Int, succeeded: Boolean, cache: ResponseCache? = null) {
         synchronized(cacheLock) {
             writesInProgress--
-            if (cache != null && writesInProgress == 0 && this.finishedWrites == finishedWrites)
-                responseCache = cache
+
+            // Keep the cache if the write failed, so trying again does not silently overwrite changes made by others
+            if (succeeded) {
+                // The order in which the server applied overlapping writes is unknown
+                val overlapped = writesInProgress != 0 || this.finishedWrites != finishedWrites
+                responseCache = if (overlapped) null else cache
+            }
+
             this.finishedWrites++
         }
     }
@@ -46,17 +51,22 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
     }
 
     /**
-     * Sends a request that modifies the resource and discards [responseCache].
+     * Sends a request that modifies the resource and discards [responseCache] if it succeeds.
      *
-     * @param request Sends the request.
+     * If the request fails, [responseCache] is kept, so later requests can still detect lost updates.
+     *
+     * @param request Sends the request. Has failed if it throws an exception or returns a [Response] with a non-success status code.
      * @return The result of [request].
      */
     protected fun <T> trackWrite(request: () -> T): T {
         val finishedWrites = startWrite()
+        var succeeded = false
         try {
-            return request()
+            val result = request()
+            succeeded = result !is Response || result.isSuccessful
+            return result
         } finally {
-            endWrite(finishedWrites)
+            endWrite(finishedWrites, succeeded)
         }
     }
 
@@ -95,6 +105,7 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
      *
      * Sends If-Match header if there is a cached strong ETag to detect lost updates.
      * Caches the response if the server sends an ETag, so later requests can be conditional without reading the resource again.
+     * If the request fails, the previously cached response is kept, so trying again without reading the resource first can still detect lost updates.
      *
      * @param content The content to send to the server.
      * @return The response message.
@@ -107,14 +118,17 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
      */
     protected fun putContent(content: RequestBody): Response {
         val headers = responseCache?.ifUnmodifiedHeaders() ?: Headers.Builder().build()
+
+        // Buffer the request body before sending, so it is still available for caching afterwards
+        val requestBody = Buffer().also { content.writeTo(it) }.readByteString()
+        val requestContentType = content.contentType()
+
         val finishedWrites = startWrite()
+        var succeeded = false
         var cache: ResponseCache? = null
         try {
-            // Buffer the request body before sending, so it is still available for caching afterwards
-            val requestBody = Buffer().also { content.writeTo(it) }.readByteString()
-            val requestContentType = content.contentType()
-
             val response = execute(Request.Builder().put(requestBody.toRequestBody(requestContentType)).uri(uri).headers(headers).build())
+            succeeded = response.isSuccessful
             if (response.header("ETag") == null) return response
 
             val responseContentType = response.body.contentType()
@@ -122,7 +136,7 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
             cache = ResponseCache.fromPut(response, uri, responseBody, responseContentType, requestBody, requestContentType)
             return response.newBuilder().body(responseBody.toResponseBody(responseContentType)).build()
         } finally {
-            endWrite(finishedWrites, cache)
+            endWrite(finishedWrites, succeeded, cache)
         }
     }
 
@@ -130,6 +144,7 @@ abstract class AbstractCachingEndpoint(referrer: Endpoint, relativeUri: URI) :
      * Performs an [HttpMethod.DELETE] request on the [Endpoint.uri].
      *
      * Sends If-Match header if there is a cached strong ETag to detect lost updates.
+     * If the request fails, the cached response is kept, so trying again without reading the resource first can still detect lost updates.
      *
      * @throws ConflictException The content has changed since it was last retrieved with [getContent]. Your changes were rejected to prevent a lost update.
      * @throws BadRequestException when the server responds with [HttpStatusCode.BadRequest].

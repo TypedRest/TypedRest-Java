@@ -4,11 +4,13 @@ import net.typedrest.MockEntity
 import net.typedrest.endpoints.AbstractEndpointTest
 import net.typedrest.errors.ConcurrencyException
 import net.typedrest.errors.ConflictException
+import net.typedrest.errors.HttpException
 import net.typedrest.http.*
 import net.typedrest.tests.*
 import net.typedrest.endpoints.EntryEndpoint
 import okhttp3.*
 import okhttp3.mockwebserver.*
+import java.io.IOException
 import java.util.concurrent.*
 import kotlin.test.*
 
@@ -186,9 +188,9 @@ class ElementEndpointTest : AbstractEndpointTest() {
     }
 
     /**
-     * Holds back the next GET request on the client side until [release] is called, so other requests can overtake it.
+     * Holds back the next request with a specific [method] on the client side until [release] is called, so other requests can overtake it.
      */
-    private class DelayedReadInterceptor : Interceptor {
+    private class DelayInterceptor(private val method: HttpMethod) : Interceptor {
         private val received = CountDownLatch(1)
         private val released = CountDownLatch(1)
 
@@ -196,7 +198,7 @@ class ElementEndpointTest : AbstractEndpointTest() {
         var armed = false
 
         override fun intercept(chain: Interceptor.Chain): Response {
-            if (armed && chain.request().method == "GET") {
+            if (armed && chain.request().method == method.name) {
                 armed = false
                 received.countDown()
                 assertTrue(released.await(10, TimeUnit.SECONDS), "Delayed request was not released")
@@ -210,7 +212,7 @@ class ElementEndpointTest : AbstractEndpointTest() {
 
     private class DelayedRead(
         val endpoint: ElementEndpointImpl<MockEntity>,
-        private val interceptor: DelayedReadInterceptor,
+        private val interceptor: DelayInterceptor,
         private val server: MockWebServer,
         private val delayedResponse: MockResponse,
         private val read: Future<MockEntity>
@@ -240,7 +242,7 @@ class ElementEndpointTest : AbstractEndpointTest() {
      * Reads the entity with ETag `"v1"`, then starts another read that is held back until [DelayedRead.release] is called.
      */
     private fun startDelayedRead(response: MockResponse): DelayedRead {
-        val interceptor = DelayedReadInterceptor()
+        val interceptor = DelayInterceptor(HttpMethod.GET)
         val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
         val endpoint = ElementEndpointImpl(EntryEndpoint(server.url("/").toUri(), client), "endpoint", MockEntity::class.java)
 
@@ -277,6 +279,155 @@ class ElementEndpointTest : AbstractEndpointTest() {
         // The response is returned, but does not replace the version from the newer write
         assertEquals(MockEntity(5, "outdated"), delayed.release())
         assertEquals("\"v2\"", delayed.nextSetIfMatch())
+    }
+
+    /**
+     * Reads the entity with ETag `"v1"`.
+     */
+    private fun readV1(endpoint: ElementEndpoint<MockEntity> = this.endpoint) {
+        server.enqueue(MockResponse().setHeader("ETag", "\"v1\"").setJsonBody("""{"id":5,"name":"test"}"""))
+        endpoint.read()
+        server.assertRequest(HttpMethod.GET)
+    }
+
+    /**
+     * Sets the entity and returns the `If-Match` header that was sent.
+     */
+    private fun setIfMatch(endpoint: ElementEndpoint<MockEntity> = this.endpoint): String? {
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        endpoint.set(MockEntity(5, "changed"))
+        return server.assertRequest(HttpMethod.PUT).getHeader("If-Match")
+    }
+
+    @Test
+    fun testSetAfterFailedSet() {
+        for (status in listOf(503, 409, 412)) {
+            readV1()
+
+            repeat(2) {
+                server.enqueue(MockResponse().setResponseCode(status))
+                assertFailsWith<HttpException> { endpoint.set(MockEntity(5, "changed")) }
+                server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"v1\"")
+            }
+
+            assertEquals("\"v1\"", setIfMatch())
+            assertNull(setIfMatch(), "A successful write without a new ETag discards the old one")
+        }
+    }
+
+    @Test
+    fun testSetAfterNetworkError() {
+        var fail = false
+        val client = OkHttpClient.Builder()
+            .addInterceptor { if (fail) throw IOException("Connection dropped") else it.proceed(it.request()) }
+            .build()
+        val endpoint = ElementEndpointImpl(EntryEndpoint(server.url("/").toUri(), client), "endpoint", MockEntity::class.java)
+        readV1(endpoint)
+
+        fail = true
+        assertFailsWith<IOException> { endpoint.set(MockEntity(5, "changed")) }
+        fail = false
+
+        assertEquals("\"v1\"", setIfMatch(endpoint))
+    }
+
+    @Test
+    fun testSetLastModifiedAfterFailedSet() {
+        val lastModified = "Wed, 21 Oct 2015 00:00:00 GMT"
+        server.enqueue(MockResponse().setHeader("Last-Modified", lastModified).setJsonBody("""{"id":5,"name":"test"}"""))
+        endpoint.read()
+        server.assertRequest(HttpMethod.GET)
+
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
+            assertFailsWith<ConcurrencyException> { endpoint.set(MockEntity(5, "changed")) }
+            server.assertRequest(HttpMethod.PUT).withHeader("If-Unmodified-Since", lastModified)
+        }
+    }
+
+    @Test
+    fun testReadAfterFailedSet() {
+        readV1()
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
+        assertFailsWith<ConcurrencyException> { endpoint.set(MockEntity(5, "changed")) }
+        server.assertRequest(HttpMethod.PUT)
+        assertEquals(MockEntity(5, "test"), endpoint.response)
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NotModified))
+        assertEquals(MockEntity(5, "test"), endpoint.read())
+        server.assertRequest(HttpMethod.GET).withHeader("If-None-Match", "\"v1\"")
+
+        server.enqueue(MockResponse().setHeader("ETag", "\"v2\"").setJsonBody("""{"id":5,"name":"other"}"""))
+        assertEquals(MockEntity(5, "other"), endpoint.read())
+        server.assertRequest(HttpMethod.GET).withHeader("If-None-Match", "\"v1\"")
+
+        assertEquals("\"v2\"", setIfMatch())
+    }
+
+    private fun assertSetAfterOverlappingSets(otherStatus: HttpStatusCode, expectedIfMatch: String?) {
+        val interceptor = DelayInterceptor(HttpMethod.PUT)
+        val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
+        val endpoint = ElementEndpointImpl(EntryEndpoint(server.url("/").toUri(), client), "endpoint", MockEntity::class.java)
+        readV1(endpoint)
+
+        interceptor.armed = true
+        val failedSet = CompletableFuture.supplyAsync { runCatching { endpoint.set(MockEntity(5, "changed")) } }
+        interceptor.awaitReceived()
+        assertEquals(MockEntity(5, "test"), endpoint.response, "The cache is only replaced once a write has succeeded")
+
+        server.enqueue(MockResponse().setResponseCode(otherStatus).setHeader("ETag", "\"v2\""))
+        val otherSet = runCatching { endpoint.set(MockEntity(5, "changed")) }
+        assertEquals(otherStatus == HttpStatusCode.NoContent, otherSet.isSuccess)
+        server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"v1\"")
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
+        interceptor.release()
+        assertIs<ConcurrencyException>(failedSet.get(10, TimeUnit.SECONDS).exceptionOrNull())
+        server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"v1\"")
+
+        assertEquals(expectedIfMatch, setIfMatch(endpoint))
+    }
+
+    @Test
+    fun testSetAfterOverlappingSetsAllFailed() =
+        assertSetAfterOverlappingSets(HttpStatusCode.Conflict, expectedIfMatch = "\"v1\"")
+
+    @Test
+    fun testSetAfterOverlappingSetsOneSucceeded() =
+        assertSetAfterOverlappingSets(HttpStatusCode.NoContent, expectedIfMatch = null)
+
+    @Test
+    fun testSetAfterFailedMerge() {
+        readV1()
+
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertFailsWith<HttpException> { endpoint.merge(MockEntity(5, "changed")) }
+        server.assertRequest(HttpMethod.PATCH)
+
+        assertEquals("\"v1\"", setIfMatch())
+    }
+
+    @Test
+    fun testSetAfterMerge() {
+        readV1()
+
+        server.enqueue(MockResponse().setResponseCode(HttpStatusCode.NoContent))
+        endpoint.merge(MockEntity(5, "changed"))
+        server.assertRequest(HttpMethod.PATCH)
+
+        assertNull(setIfMatch())
+    }
+
+    @Test
+    fun testDeleteAfterFailedDelete() {
+        readV1()
+
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
+            assertFailsWith<ConcurrencyException> { endpoint.delete() }
+            server.assertRequest(HttpMethod.DELETE).withHeader("If-Match", "\"v1\"")
+        }
     }
 
     @Test

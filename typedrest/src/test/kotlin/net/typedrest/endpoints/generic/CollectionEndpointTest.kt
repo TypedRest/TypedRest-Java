@@ -2,6 +2,7 @@
 
 import net.typedrest.MockEntity
 import net.typedrest.endpoints.AbstractEndpointTest
+import net.typedrest.errors.ConcurrencyException
 import net.typedrest.errors.ConflictException
 import net.typedrest.http.*
 import net.typedrest.tests.*
@@ -257,6 +258,19 @@ class CollectionEndpointTest : AbstractEndpointTest() {
         endpoint.setAll(listOf(MockEntity(5, "test1"), MockEntity(6, "test2")))
         server.assertRequest(HttpMethod.PUT)
             .withJsonBody("""[{"id":5,"name":"test1"},{"id":6,"name":"test2"}]""")
+    }
+
+    @Test
+    fun testSetAllAfterFailedSetAll() {
+        server.enqueue(MockResponse().setJsonBody("""[{"id":5,"name":"test1"}]""").addHeader("ETag", "\"v1\""))
+        val result = endpoint.readAll()
+        server.assertRequest(HttpMethod.GET)
+
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(HttpStatusCode.PreconditionFailed))
+            assertFailsWith<ConcurrencyException> { endpoint.setAll(result) }
+            server.assertRequest(HttpMethod.PUT).withHeader("If-Match", "\"v1\"")
+        }
     }
 
     @Test
